@@ -1,8 +1,10 @@
-{"updated":"2026-12-18T03:13:44Z",
+{"updated":"2026-12-18T03:16:42Z",
 "ci":[
 {"id":50214552173,"at":"2026-12-18T03:06:19Z","sha":"c58a93b4c","title":"Note the fallback face's synthetic weight in the hint audit's scope","pr":1,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"which gates apply":7,"host lint + type-checks":335,"armv7 cross-build and artifact assertions":385,"host unit tests (default features)":369,"host python/shell/C gates":364,"host unit tests (hostsim)":262,"host harness tests":245,"host checks (NOT a device gate)":3,"cross-build (armv7) + artifact assertions":3}}
 ],
-"sim":[],
+"sim":[
+{"id":50214552069,"at":"2026-12-18T03:06:19Z","sha":"c58a93b4c","title":"Note the fallback face's synthetic weight in the hint audit's scope","pr":1,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"which macOS simulator gates apply":6,"Windows launcher syntax":23,"Linux simulator build + launch":598,"Linux tests against bundled FFmpeg and ASS":283}}
+],
 "nightly":[],
 "cancelled":{"2026-12-18":{"push":0,"pull_request":2}},
 "daily":[],
