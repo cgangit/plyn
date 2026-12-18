@@ -138,7 +138,7 @@ Chinese, Japanese and Korean are drawn through the bundled `appfont-cjk.ttf` fal
 text wraps the way the script requires: `ui/src/text_view.rs` breaks between characters (honouring
 the line-start and line-end rules of kinsoku shori) instead of only at spaces, so a space-less
 synopsis gets the same number of lines a Latin one does. That face ships at one weight, so a bold
-CJK run is emboldened by one raster pixel (`gfx/src/text.rs`, `fallback_bold_px`) rather than by a
+CJK run is emboldened by one raster pixel (`gfx/src/text.rs`, `run_weight`) rather than by a
 second 13 MB cut or by SDL_ttf's counter-filling synthetic bold.
 
 ## Runtime behavior

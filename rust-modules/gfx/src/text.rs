@@ -67,7 +67,7 @@
 //! ppem/10 — 2.2 px at `size::MICRO` — which against this face fills 電視劇, 曇天 and 鬱 into
 //! solid blocks at **every** size in the ladder, 22 through 40. A bold run of it is therefore
 //! unioned with a copy of itself shifted one pixel right ([`embolden_row`],
-//! [`fallback_bold_px`]): visibly heavier beside bold Latin, and only a counter that is already
+//! [`run_weight`]): visibly heavier beside bold Latin, and only a counter that is already
 //! one pixel wide can close.
 //!
 //! **Right-to-left text is shaped, never handed to SDL2_ttf.** Coverage is not support: Arabic
@@ -1308,6 +1308,8 @@ unsafe fn shaped_face(link: Link, sz: c_int, bold: c_int) -> Option<std::mem::Ma
 /// SDL_ttf's synthetic bold turns dense ideographs into solid blocks at every UI size (measured —
 /// see this module's header). A bold CJK run therefore takes the regular fallback face and gets
 /// its weight from [`embolden_row`] at composite time, which is also what halves the memory below.
+/// A `null` return means this link's face would not open; the caller then draws the run with the
+/// base face and [`run_weight`] gives it no synthetic weight.
 ///
 /// **Cost, and why it is lazy.** SDL_ttf 2.0.x opens one `FT_Face` per (file, ptsize) — there is
 /// no size sharing — and this face has 44097 glyphs, so its `loca`, `hmtx` and `cmap` are large.
@@ -1665,7 +1667,8 @@ fn buf_ink_v(px: &[u8], w: c_int, h: c_int) -> (c_int, c_int) {
     }
 }
 
-/// The synthetic-bold weight of one fallback run, in pixels of rightward shift.
+/// The synthetic-bold weight of one run, in pixels of rightward shift, **for the face that actually
+/// opened for it**.
 ///
 /// A fallback face ships at ONE weight: a second cut of Noto Sans CJK is ~13 MB, and SDL_ttf's
 /// own synthetic bold (`TTF_STYLE_BOLD` -> `FT_Outline_Embolden` at ppem/10) is 2.2 px at
@@ -1677,7 +1680,14 @@ fn buf_ink_v(px: &[u8], w: c_int, h: c_int) -> (c_int, c_int) {
 /// the raster's own floor, where the 2.2–4 px expansion above closes counters two and three
 /// pixels wide. A vertical component is deliberately absent: it would drop the run a pixel below
 /// the Latin sharing its baseline.
-fn fallback_bold_px(link: Link) -> c_int {
+///
+/// `resolved` is whether the run's own face opened. When it did not, `render_runs` draws the run
+/// with the BASE face, which has a real bold cut — the weight must then be zero, or bold CJK would
+/// be emboldened twice on the one path where the bundled face is missing from the install.
+fn run_weight(link: Link, bold: c_int, resolved: bool) -> c_int {
+    if bold == 0 || !resolved {
+        return 0;
+    }
     match link {
         // The two faces a CJK run may resolve to. `Emoji` is a pictograph (weight means nothing to
         // it) and the shaped links carry real bold cuts, [`shaped_face`].
@@ -1687,7 +1697,7 @@ fn fallback_bold_px(link: Link) -> c_int {
 }
 
 /// Union one row of a white+coverage surface into `dst`, shifted `dx` pixels right: the synthetic
-/// bold of [`fallback_bold_px`]. A hard copy would overwrite the pixel the shift lands on; the max
+/// bold of [`run_weight`]. A hard copy would overwrite the pixel the shift lands on; the max
 /// keeps the union, which is exactly "the glyph, one pixel heavier on its right". The last `dx`
 /// columns get no second copy, so a run never paints past its own advance and the width the label
 /// was laid out with is the width it still has.
@@ -1768,10 +1778,12 @@ unsafe fn render_runs(
             }
             // The face would not open: the base face's boxes for this run, as for any link.
         }
-        let f = link_font(sp.link, sz, bold);
+        let face = link_font(sp.link, sz, bold);
         // A link whose face will not open is not fatal: fall back to the base face, which draws
-        // the run's .notdef boxes — the pre-chain result for that run only.
-        let f = if f.is_null() { base } else { f };
+        // the run's .notdef boxes — the pre-chain result for that run only. `run_weight` is told
+        // which face actually opened, so this fallback is never emboldened twice.
+        let weight = run_weight(sp.link, bold, !face.is_null());
+        let f = if face.is_null() { base } else { face };
         let text = span_text(s, sp, layout.bidi());
         if text.is_empty() {
             continue;
@@ -1787,9 +1799,6 @@ unsafe fn render_runs(
         }
         let asc = TTF_FontAscent(f);
         below = below.max((*surf).h - asc);
-        // A fallback face ships at one weight, so a bold run of it gets the synthetic weight
-        // [`fallback_bold_px`] describes; the base face has a real bold cut and gets none.
-        let weight = if bold != 0 { fallback_bold_px(sp.link) } else { 0 };
         parts.push((Part::Sdl(surf), w, asc, weight));
         w += (*surf).w;
     }
@@ -3402,15 +3411,59 @@ mod tests {
         assert_eq!(dst.chunks(4).map(|p| p[3]).collect::<Vec<_>>(), [255, 255, 255]);
     }
 
-    /// Only the two faces that may draw a CJK run are emboldened; the base face has a real bold
-    /// cut and a pictograph has no weight.
-    #[test]
-    fn only_the_cjk_fallback_links_are_emboldened() {
-        assert_eq!(fallback_bold_px(Link::Cjk), 1);
-        assert_eq!(fallback_bold_px(Link::Sys), 1);
-        for link in [Link::Base, Link::Emoji, Link::Arabic, Link::Hebrew] {
-            assert_eq!(fallback_bold_px(link), 0, "{link:?}");
+    /// What a run's texture looks like after [`run_weight`] and [`embolden_row`] — the two halves
+    /// `render_runs` runs together, over a stand-in row instead of a `TTF_Font`.
+    fn weighted_row(src: &[u8], px: usize, weight: c_int) -> Vec<u8> {
+        let mut dst = src.to_vec();
+        if weight > 0 {
+            unsafe { embolden_row(dst.as_mut_ptr(), src.as_ptr(), px, weight as usize) };
         }
+        dst
+    }
+
+    fn ink_sum(row: &[u8]) -> u32 {
+        row.chunks(4).map(|p| p[3] as u32).sum()
+    }
+
+    /// **The `bold != 0` branch itself, and the face it must consult.** `run_weight` is what
+    /// `render_runs` asks once the run's face has opened (or not):
+    ///
+    /// * a bold run of a one-weight CJK face gets the pixel — and so does a regular one NOT;
+    /// * a run that fell back to the BASE face gets nothing, because that face has a real bold cut
+    ///   and would otherwise be emboldened twice (the bundled font missing from the install).
+    ///
+    /// The second half is asserted on pixels, not only on the number: the same row through the
+    /// decision and the union is heavier for bold, and byte-identical to regular when the face did
+    /// not open.
+    #[test]
+    fn a_bold_cjk_run_is_emboldened_once_and_only_when_its_own_face_opened() {
+        // The two faces a CJK run may draw with.
+        for link in [Link::Cjk, Link::Sys] {
+            assert_eq!(run_weight(link, 1, true), 1, "{link:?} bold");
+            assert_eq!(run_weight(link, 0, true), 0, "{link:?} regular");
+            assert_eq!(run_weight(link, 1, false), 0, "{link:?} bold, face missing -> base face");
+        }
+        // The base face has its own bold cut; a pictograph has no weight; the shaped links open
+        // real bold cuts of their own.
+        for link in [Link::Base, Link::Emoji, Link::Arabic, Link::Hebrew] {
+            assert_eq!(run_weight(link, 1, true), 0, "{link:?}");
+        }
+
+        // The decision reaches the pixels: one 6 px row (stem, 2 px counter, stem).
+        let ink_on = [true, true, false, false, true, true];
+        let src: Vec<u8> = ink_on.iter().flat_map(|&on| [255u8, 255, 255, if on { 255 } else { 0 }]).collect();
+        let regular = weighted_row(&src, 6, run_weight(Link::Cjk, 0, true));
+        let bold = weighted_row(&src, 6, run_weight(Link::Cjk, 1, true));
+        let fallback = weighted_row(&src, 6, run_weight(Link::Cjk, 1, false));
+        assert_eq!(regular, src, "a regular run is untouched");
+        assert!(
+            ink_sum(&bold) > ink_sum(&regular),
+            "bold is heavier: {} vs {}",
+            ink_sum(&bold),
+            ink_sum(&regular)
+        );
+        assert_eq!(bold.len(), src.len(), "the advance stays the width it was measured at");
+        assert_eq!(fallback, regular, "the base face's real bold must not be emboldened again");
     }
 
     #[test]
