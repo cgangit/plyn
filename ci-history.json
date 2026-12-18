@@ -1,4 +1,4 @@
-{"updated":"2026-12-18T14:24:59Z",
+{"updated":"2026-12-18T14:27:07Z",
 "ci":[
 {"id":50214552173,"at":"2026-12-18T03:06:19Z","sha":"c58a93b4c","title":"Note the fallback face's synthetic weight in the hint audit's scope","pr":1,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"which gates apply":7,"host lint + type-checks":335,"armv7 cross-build and artifact assertions":385,"host unit tests (default features)":369,"host python/shell/C gates":364,"host unit tests (hostsim)":262,"host harness tests":245,"host checks (NOT a device gate)":3,"cross-build (armv7) + artifact assertions":3}},
 {"id":50217974704,"at":"2026-12-18T03:32:55Z","sha":"2179733c1","title":"Decide the synthetic CJK weight from the face that opened","pr":1,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"which gates apply":8,"host python/shell/C gates":248,"host harness tests":239,"armv7 cross-build and artifact assertions":407,"host unit tests (default features)":350,"host unit tests (hostsim)":297,"host lint + type-checks":262,"host checks (NOT a device gate)":5,"cross-build (armv7) + artifact assertions":3}},
@@ -6,7 +6,8 @@
 ],
 "sim":[
 {"id":50214552069,"at":"2026-12-18T03:06:19Z","sha":"c58a93b4c","title":"Note the fallback face's synthetic weight in the hint audit's scope","pr":1,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"which macOS simulator gates apply":6,"Windows launcher syntax":23,"Linux simulator build + launch":598,"Linux tests against bundled FFmpeg and ASS":283}},
-{"id":50217974815,"at":"2026-12-18T03:32:55Z","sha":"2179733c1","title":"Decide the synthetic CJK weight from the face that opened","pr":1,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"which macOS simulator gates apply":10,"Windows launcher syntax":24,"Linux tests against bundled FFmpeg and ASS":161,"Linux simulator build + launch":447}}
+{"id":50217974815,"at":"2026-12-18T03:32:55Z","sha":"2179733c1","title":"Decide the synthetic CJK weight from the face that opened","pr":1,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"which macOS simulator gates apply":10,"Windows launcher syntax":24,"Linux tests against bundled FFmpeg and ASS":161,"Linux simulator build + launch":447}},
+{"id":50313785605,"at":"2026-12-18T14:18:29Z","sha":"e487430e1","title":"Fix CJK wrap edge cases from review","pr":1,"event":"pull_request","conclusion":"success","attempt":1,"jobs":{"which macOS simulator gates apply":6,"Linux tests against bundled FFmpeg and ASS":135,"Linux simulator build + launch":497,"Windows launcher syntax":24}}
 ],
 "nightly":[],
 "cancelled":{"2026-12-18":{"push":0,"pull_request":2}},
