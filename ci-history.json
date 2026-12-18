@@ -1,7 +1,7 @@
-{"updated":"2026-12-18T03:06:37Z",
+{"updated":"2026-12-18T03:06:51Z",
 "ci":[],
 "sim":[],
 "nightly":[],
-"cancelled":{"2026-12-18":{"push":0,"pull_request":1}},
+"cancelled":{"2026-12-18":{"push":0,"pull_request":2}},
 "daily":[],
 "flaky":[]}
