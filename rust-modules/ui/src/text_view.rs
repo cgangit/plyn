@@ -201,15 +201,21 @@ fn atoms(text: &str) -> Vec<Atom<'_>> {
 }
 
 /// May a line break between `before` and `after`? True at a CJK/Latin boundary and between two
-/// CJK characters, false where kinsoku forbids it.
+/// CJK characters, false where kinsoku forbids it, and false on either side of a no-break space
+/// (U+00A0) — that character is the caller saying "keep these two together", which a CJK
+/// neighbour must not turn into a break opportunity.
 fn break_between(before: char, after: char) -> bool {
+    if before == '\u{a0}' || after == '\u{a0}' {
+        return false;
+    }
     !no_line_start(after) && !no_line_end(before) && (is_cjk(before) || is_cjk(after))
 }
 
-/// Characters a line may not BEGIN with: closing brackets, full stops, commas, the small kana and
-/// prolonged-sound marks that belong to the character before them, the combining marks and
-/// variation selectors that modify it, and the suffix units. Chinese and Japanese share the set
-/// (the fullwidth forms are what Chinese prose actually uses).
+/// Characters a line may not BEGIN with: closing brackets and closing punctuation (both the
+/// fullwidth CJK forms and their ASCII counterparts in mixed script), the small kana and
+/// prolonged-sound marks that belong to the character before them, the combining marks, variation
+/// selectors and halfwidth voiced marks that modify it, the trailing Hangul Jamo of a decomposed
+/// syllable, and the suffix units. Chinese and Japanese share the set.
 fn no_line_start(c: char) -> bool {
     matches!(
         c,
@@ -233,11 +239,15 @@ fn no_line_start(c: char) -> bool {
             | '\u{ff1a}' | '\u{ff1b}' | '\u{ff1f}' | '\u{ff3d}' | '\u{ff5d}' // ：；？］｝
             | '\u{ff60}' | '\u{ff63}' | '\u{ff65}' | '\u{ff70}' // ｠｣･ｰ
             | '\u{ffe0}'
+            | ')' | ']' | '}' | '.' | ',' | '!' | '?' | ':' | ';' | '%' // ASCII closing punctuation
+            | '\u{ff9e}' | '\u{ff9f}' // halfwidth voiced / semi-voiced sound marks
+            | '\u{1160}'..='\u{11ff}' // Hangul Jamo vowels and trailing consonants
+            | '\u{d7b0}'..='\u{d7ff}' // Hangul Jamo Extended-B vowels and trailing consonants
     )
 }
 
-/// Characters a line may not END with: the opening brackets and prefixes that belong to whatever
-/// follows them.
+/// Characters a line may not END with: the opening brackets and prefixes (fullwidth and ASCII)
+/// that belong to whatever follows them.
 fn no_line_end(c: char) -> bool {
     matches!(
         c,
@@ -246,6 +256,7 @@ fn no_line_end(c: char) -> bool {
             | '\u{3014}' | '\u{3016}' | '\u{3018}' | '\u{301d}' // 〔〖〘〝
             | '\u{ff04}' | '\u{ff08}' | '\u{ff3b}' | '\u{ff5b}' | '\u{ff5f}' // ＄（［｛｟
             | '\u{ffe1}' | '\u{ffe5}' // ￡￥
+            | '(' | '[' | '{' | '$' // ASCII opening brackets and currency prefix
     )
 }
 
@@ -1511,5 +1522,61 @@ mod tests {
         assert!(!break_between('葛', '\u{e0100}'), "variation selector supplement");
         assert!(!break_between('あ', '\u{200d}'), "zero-width joiner");
         assert!(break_between('漢', '字'), "two ideographs do break between");
+    }
+
+    /// Halfwidth voiced marks and the trailing Jamo of a decomposed Hangul syllable are part of
+    /// the character cluster before them; a line break may not open between the two.
+    #[test]
+    fn halfwidth_sound_marks_and_hangul_jamo_stay_with_their_base() {
+        assert!(!break_between('ｶ', '\u{ff9e}'), "halfwidth voiced sound mark");
+        assert!(!break_between('ｶ', '\u{ff9f}'), "halfwidth semi-voiced sound mark");
+        assert!(!break_between('\u{1100}', '\u{1161}'), "Hangul Jamo leading + vowel");
+        assert!(!break_between('\u{1161}', '\u{11a8}'), "Hangul Jamo vowel + trailing");
+        assert!(!break_between('\u{d7b0}', '\u{d7cb}'), "Hangul Jamo Extended-B vowel + trailing");
+        // Two complete kana still break between each other.
+        assert!(break_between('ｶ', 'ﾀ'), "two halfwidth kana break between");
+    }
+
+    /// U+00A0 is the caller's explicit "keep these together": a CJK neighbour must not turn
+    /// either side of it into a break opportunity, so no atom boundary may land on it.
+    #[test]
+    fn a_no_break_space_is_never_a_break_opportunity() {
+        assert!(!break_between('김', '\u{a0}'), "before the no-break space");
+        assert!(!break_between('\u{a0}', '민'), "after the no-break space");
+        let atoms = atoms("김\u{a0}민수");
+        assert_eq!(
+            atoms.iter().map(|a| a.text).collect::<String>(),
+            "김\u{a0}민수"
+        );
+        assert!(
+            atoms.iter().all(|a| !a.text.starts_with('\u{a0}') && !a.text.ends_with('\u{a0}')),
+            "a no-break space landed on an atom boundary: {:?}",
+            atoms.iter().map(|a| a.text).collect::<Vec<_>>()
+        );
+    }
+
+    /// The bracket and punctuation rules cover ASCII forms too: mixed CJK/ASCII text must not
+    /// open a line with `)`/`]`/`}` or close one with `(`/`[`/`{`.
+    #[test]
+    fn ascii_brackets_obey_the_line_edge_rules() {
+        for close in [')', ']', '}', '.', ',', '!', '?', ':', ';'] {
+            assert!(!break_between('文', close), "a line may not open with {close:?}");
+        }
+        for open in ['(', '[', '{'] {
+            assert!(!break_between(open, '文'), "a line may not end with {open:?}");
+        }
+        let text = "测试(中文)结束";
+        let lines = wrapped(text, 50.0);
+        assert_eq!(lines.concat(), text);
+        for line in &lines {
+            assert!(
+                !line.starts_with([')', ']', '}', '.', ',', '!', '?', ':', ';']),
+                "a line opened with ASCII closing punctuation: {line:?} in {lines:?}"
+            );
+            assert!(
+                !line.ends_with(['(', '[', '{']),
+                "a line ended with an ASCII opening bracket: {line:?} in {lines:?}"
+            );
+        }
     }
 }
